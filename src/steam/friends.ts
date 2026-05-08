@@ -1,0 +1,170 @@
+import {
+	SteamFriend,
+	EPersonaState,
+	EFriendRelationship,
+} from '../types/steam.types'
+import {SteamClient} from './client'
+import {EventEmitter} from 'events'
+
+export class FriendsManager extends EventEmitter {
+	private steamClient: SteamClient
+	private friends: Map<string, SteamFriend> = new Map()
+	private updateInterval?: NodeJS.Timeout
+
+	constructor(steamClient: SteamClient) {
+		super()
+		this.steamClient = steamClient
+		this.setupEventHandlers()
+	}
+
+	private setupEventHandlers(): void {
+		this.steamClient.on('friendsList', () => {
+			this.refreshFriendsList()
+		})
+
+		this.steamClient.on('friend', ({steamId, relationship}) => {
+			this.handleFriendUpdate(steamId, relationship)
+		})
+
+		this.steamClient.on('user', ({steamId, data}) => {
+			this.handleUserUpdate(steamId, data)
+		})
+	}
+
+	private refreshFriendsList(): void {
+		const steamFriends = this.steamClient.getFriends()
+		this.friends = steamFriends
+		this.emit('friendsUpdated', this.getFriendsArray())
+	}
+
+	private handleFriendUpdate(steamId: string, relationship: number): void {
+		if (relationship === EFriendRelationship.Friend) {
+			const friendData = this.steamClient.getSteamClient().users?.[steamId] as
+				| {
+						player_name?: string
+						persona_state?: EPersonaState
+						avatar_url_full?: string
+				  }
+				| undefined
+			if (friendData) {
+				this.friends.set(steamId, {
+					steamId,
+					personaName: friendData.player_name || 'Unknown',
+					personaState: friendData.persona_state || EPersonaState.Offline,
+					avatarUrl: friendData.avatar_url_full,
+					relationship,
+				})
+				this.emit('friendAdded', this.friends.get(steamId))
+			}
+		} else if (relationship === EFriendRelationship.None) {
+			this.friends.delete(steamId)
+			this.emit('friendRemoved', steamId)
+		}
+		this.emit('friendsUpdated', this.getFriendsArray())
+	}
+
+	private handleUserUpdate(
+		steamId: string,
+		data: {
+			player_name?: string
+			persona_state?: number
+			avatar_url_full?: string
+		},
+	): void {
+		if (this.friends.has(steamId)) {
+			const friend = this.friends.get(steamId)!
+			friend.personaName = data.player_name || friend.personaName
+			friend.personaState = data.persona_state || friend.personaState
+			friend.avatarUrl = data.avatar_url_full || friend.avatarUrl
+			this.friends.set(steamId, friend)
+			this.emit('friendUpdated', friend)
+		}
+	}
+
+	getFriends(): Map<string, SteamFriend> {
+		return this.friends
+	}
+
+	getFriendsArray(): SteamFriend[] {
+		return Array.from(this.friends.values())
+	}
+
+	getOnlineFriends(): SteamFriend[] {
+		return this.getFriendsArray().filter(
+			friend => friend.personaState !== EPersonaState.Offline,
+		)
+	}
+
+	getFriend(steamId: string): SteamFriend | undefined {
+		return this.friends.get(steamId)
+	}
+
+	getFriendCount(): number {
+		return this.friends.size
+	}
+
+	getOnlineCount(): number {
+		return this.getOnlineFriends().length
+	}
+
+	searchFriends(query: string): SteamFriend[] {
+		const lowerQuery = query.toLowerCase()
+		return this.getFriendsArray().filter(friend =>
+			friend.personaName.toLowerCase().includes(lowerQuery),
+		)
+	}
+
+	sortFriends(by: 'name' | 'status'): SteamFriend[] {
+		const friends = this.getFriendsArray()
+
+		if (by === 'name') {
+			return friends.sort((a, b) => a.personaName.localeCompare(b.personaName))
+		} else if (by === 'status') {
+			return friends.sort((a, b) => {
+				// Sort by status (online first), then by name
+				const statusOrder = [
+					EPersonaState.Online,
+					EPersonaState.LookingToPlay,
+					EPersonaState.LookingToTrade,
+					EPersonaState.Away,
+					EPersonaState.Busy,
+					EPersonaState.Snooze,
+					EPersonaState.Offline,
+				]
+
+				const aStatusIndex = statusOrder.indexOf(a.personaState)
+				const bStatusIndex = statusOrder.indexOf(b.personaState)
+
+				if (aStatusIndex !== bStatusIndex) {
+					return aStatusIndex - bStatusIndex
+				}
+
+				return a.personaName.localeCompare(b.personaName)
+			})
+		}
+
+		return friends
+	}
+
+	addFriend(steamId: string): void {
+		this.steamClient.addFriend(steamId)
+	}
+
+	removeFriend(steamId: string): void {
+		this.steamClient.removeFriend(steamId)
+	}
+
+	startAutoRefresh(intervalMs: number = 30000): void {
+		this.stopAutoRefresh()
+		this.updateInterval = setInterval(() => {
+			this.refreshFriendsList()
+		}, intervalMs)
+	}
+
+	stopAutoRefresh(): void {
+		if (this.updateInterval) {
+			clearInterval(this.updateInterval)
+			this.updateInterval = undefined
+		}
+	}
+}
