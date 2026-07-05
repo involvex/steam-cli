@@ -28,6 +28,9 @@ export const KEY_BINDINGS = {
 	TAB: ['tab'],
 	BACKSPACE: ['backspace'],
 	DELETE: ['delete'],
+	SEARCH: ['/'],
+	SORT_TOGGLE: ['o'],
+	CLEAR_FILTER: ['C-u'],
 } as const
 
 // Screen names

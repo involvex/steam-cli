@@ -1,6 +1,11 @@
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'fs'
 import {SteamMessage, EChatEntryType} from '../types/steam.types'
 import {SteamClient} from './client'
 import {EventEmitter} from 'events'
+import {join} from 'path'
+
+const MAX_HISTORY = 100
+const CONVERSATIONS_DIR = join(process.cwd(), '.steam-conversations')
 
 export class ChatManager extends EventEmitter {
 	private steamClient: SteamClient
@@ -11,7 +16,14 @@ export class ChatManager extends EventEmitter {
 	constructor(steamClient: SteamClient) {
 		super()
 		this.steamClient = steamClient
+		this.ensureConversationsDir()
 		this.setupEventHandlers()
+	}
+
+	private ensureConversationsDir(): void {
+		if (!existsSync(CONVERSATIONS_DIR)) {
+			mkdirSync(CONVERSATIONS_DIR, {recursive: true})
+		}
 	}
 
 	private setupEventHandlers(): void {
@@ -40,6 +52,7 @@ export class ChatManager extends EventEmitter {
 		}
 
 		this.addMessageToConversation(steamId, chatMessage)
+		this.saveConversation(steamId)
 		this.incrementUnreadCount(steamId)
 		this.emit('messageReceived', chatMessage)
 	}
@@ -60,8 +73,6 @@ export class ChatManager extends EventEmitter {
 		const conversation = this.conversations.get(steamId)!
 		conversation.push(message)
 
-		// Limit conversation history
-		const MAX_HISTORY = 100
 		if (conversation.length > MAX_HISTORY) {
 			conversation.splice(0, conversation.length - MAX_HISTORY)
 		}
@@ -70,6 +81,114 @@ export class ChatManager extends EventEmitter {
 	private incrementUnreadCount(steamId: string): void {
 		const currentCount = this.unreadCounts.get(steamId) || 0
 		this.unreadCounts.set(steamId, currentCount + 1)
+	}
+
+	private getConversationPath(steamId: string): string {
+		return join(CONVERSATIONS_DIR, `${steamId}.json`)
+	}
+
+	saveConversation(steamId: string): void {
+		try {
+			const conversation = this.conversations.get(steamId)
+			if (!conversation) return
+
+			const data = JSON.stringify(
+				conversation.map(m => ({
+					...m,
+					timestamp: m.timestamp.toISOString(),
+				})),
+			)
+			writeFileSync(this.getConversationPath(steamId), data, 'utf-8')
+		} catch {
+			// Silently fail - not critical
+		}
+	}
+
+	loadConversation(steamId: string): SteamMessage[] {
+		try {
+			const path = this.getConversationPath(steamId)
+			if (existsSync(path)) {
+				const data = readFileSync(path, 'utf-8')
+				const parsed = JSON.parse(data) as Array<
+					Omit<SteamMessage, 'timestamp'> & {timestamp: string}
+				>
+				return parsed.map(m => ({
+					...m,
+					timestamp: new Date(m.timestamp),
+				}))
+			}
+		} catch {
+			// Silently fail - return empty
+		}
+		return []
+	}
+
+	async loadHistory(steamId: string): Promise<SteamMessage[]> {
+		// First, load from disk if available
+		const diskMessages = this.loadConversation(steamId)
+
+		// Try to fetch from Steam API
+		try {
+			const steamMessages = await this.steamClient.getChatHistory(steamId)
+			const history: SteamMessage[] = steamMessages.map(m => ({
+				steamId: m.steamid,
+				message: m.message,
+				timestamp: m.timestamp,
+				isOutgoing: m.steamid === this.steamClient.getSteamId(),
+				entryType: EChatEntryType.ChatMsg,
+			}))
+
+			// Merge: prefer Steam API messages, dedupe by timestamp+message
+			const merged = this.mergeMessages(diskMessages, history)
+			this.conversations.set(steamId, merged)
+			this.saveConversation(steamId)
+			return merged
+		} catch {
+			// Steam API failed, use disk messages
+			if (diskMessages.length > 0) {
+				this.conversations.set(steamId, diskMessages)
+			}
+			return diskMessages
+		}
+	}
+
+	private mergeMessages(
+		disk: SteamMessage[],
+		steam: SteamMessage[],
+	): SteamMessage[] {
+		const seen = new Set<string>()
+		const merged: SteamMessage[] = []
+
+		const makeKey = (m: SteamMessage) =>
+			`${m.steamId}|${m.timestamp.getTime()}|${m.message}`
+
+		// Add steam messages first (more authoritative)
+		for (const msg of steam) {
+			const key = makeKey(msg)
+			if (!seen.has(key)) {
+				seen.add(key)
+				merged.push(msg)
+			}
+		}
+
+		// Add disk messages not in steam
+		for (const msg of disk) {
+			const key = makeKey(msg)
+			if (!seen.has(key)) {
+				seen.add(key)
+				merged.push(msg)
+			}
+		}
+
+		// Sort by timestamp
+		merged.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())
+
+		// Limit
+		if (merged.length > MAX_HISTORY) {
+			return merged.slice(merged.length - MAX_HISTORY)
+		}
+
+		return merged
 	}
 
 	sendMessage(steamId: string, message: string): void {
@@ -82,6 +201,7 @@ export class ChatManager extends EventEmitter {
 		}
 
 		this.addMessageToConversation(steamId, chatMessage)
+		this.saveConversation(steamId)
 		this.steamClient.sendMessage(steamId, message)
 		this.emit('messageSent', chatMessage)
 	}

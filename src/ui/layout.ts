@@ -210,6 +210,10 @@ export class UIManager {
 				'  {cyan-fg}Shift+Tab{/cyan-fg}    - Focus previous element\n' +
 				'  {cyan-fg}↑/↓ or k/j{/cyan-fg}  - Navigate lists\n' +
 				'  {cyan-fg}Enter{/cyan-fg}        - Select/Open chat\n\n' +
+				'{bold}Friends List:{/bold}\n' +
+				'  {cyan-fg}/{/cyan-fg}             - Search friends\n' +
+				'  {cyan-fg}o{/cyan-fg}             - Toggle sort (status/name)\n' +
+				'  {cyan-fg}Ctrl+U{/cyan-fg}        - Clear search filter\n\n' +
 				'{bold}Screens:{/bold}\n' +
 				'  {cyan-fg}? or F1{/cyan-fg}     - Toggle this help\n' +
 				'  {cyan-fg}s or F2{/cyan-fg}     - Settings\n' +

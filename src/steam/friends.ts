@@ -9,6 +9,8 @@ import {EventEmitter} from 'events'
 export class FriendsManager extends EventEmitter {
 	private steamClient: SteamClient
 	private friends: Map<string, SteamFriend> = new Map()
+	private pendingIncoming: Map<string, SteamFriend> = new Map()
+	private pendingOutgoing: Map<string, SteamFriend> = new Map()
 	private updateInterval?: NodeJS.Timeout
 
 	constructor(steamClient: SteamClient) {
@@ -38,28 +40,45 @@ export class FriendsManager extends EventEmitter {
 	}
 
 	private handleFriendUpdate(steamId: string, relationship: number): void {
+		const friendData = this.steamClient.getSteamClient().users?.[steamId] as
+			| {
+					player_name?: string
+					persona_state?: EPersonaState
+					avatar_url_full?: string
+			  }
+			| undefined
+
+		const makeFriend = (): SteamFriend => ({
+			steamId,
+			personaName: friendData?.player_name || 'Unknown',
+			personaState: friendData?.persona_state || EPersonaState.Offline,
+			avatarUrl: friendData?.avatar_url_full,
+			relationship,
+		})
+
 		if (relationship === EFriendRelationship.Friend) {
-			const friendData = this.steamClient.getSteamClient().users?.[steamId] as
-				| {
-						player_name?: string
-						persona_state?: EPersonaState
-						avatar_url_full?: string
-				  }
-				| undefined
+			// Remove from pending if it was there
+			this.pendingIncoming.delete(steamId)
+			this.pendingOutgoing.delete(steamId)
 			if (friendData) {
-				this.friends.set(steamId, {
-					steamId,
-					personaName: friendData.player_name || 'Unknown',
-					personaState: friendData.persona_state || EPersonaState.Offline,
-					avatarUrl: friendData.avatar_url_full,
-					relationship,
-				})
+				this.friends.set(steamId, makeFriend())
 				this.emit('friendAdded', this.friends.get(steamId))
 			}
 		} else if (relationship === EFriendRelationship.None) {
 			this.friends.delete(steamId)
+			this.pendingIncoming.delete(steamId)
+			this.pendingOutgoing.delete(steamId)
 			this.emit('friendRemoved', steamId)
+		} else if (relationship === EFriendRelationship.RequestRecipient) {
+			const request = makeFriend()
+			this.pendingIncoming.set(steamId, request)
+			this.emit('friendRequestReceived', request)
+		} else if (relationship === EFriendRelationship.RequestInitiator) {
+			const request = makeFriend()
+			this.pendingOutgoing.set(steamId, request)
+			this.emit('friendRequestSent', request)
 		}
+
 		this.emit('friendsUpdated', this.getFriendsArray())
 	}
 
@@ -152,6 +171,28 @@ export class FriendsManager extends EventEmitter {
 
 	removeFriend(steamId: string): void {
 		this.steamClient.removeFriend(steamId)
+	}
+
+	acceptFriendRequest(steamId: string): void {
+		this.steamClient.addFriend(steamId)
+	}
+
+	declineFriendRequest(steamId: string): void {
+		this.steamClient.removeFriend(steamId)
+		this.pendingIncoming.delete(steamId)
+	}
+
+	cancelFriendRequest(steamId: string): void {
+		this.steamClient.removeFriend(steamId)
+		this.pendingOutgoing.delete(steamId)
+	}
+
+	getPendingIncoming(): SteamFriend[] {
+		return Array.from(this.pendingIncoming.values())
+	}
+
+	getPendingOutgoing(): SteamFriend[] {
+		return Array.from(this.pendingOutgoing.values())
 	}
 
 	startAutoRefresh(intervalMs: number = 30000): void {

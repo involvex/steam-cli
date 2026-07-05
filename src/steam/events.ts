@@ -72,6 +72,14 @@ export class SteamEventManager extends EventEmitter {
 			this.emit('friendUpdated', friend)
 		})
 
+		this.friendsManager.on('friendRequestReceived', (friend: SteamFriend) => {
+			this.emit('friendRequestReceived', friend)
+		})
+
+		this.friendsManager.on('friendRequestSent', (friend: SteamFriend) => {
+			this.emit('friendRequestSent', friend)
+		})
+
 		// Forward chat events
 		this.chatManager.on('messageReceived', (message: SteamMessage) => {
 			this.emit('messageReceived', message)

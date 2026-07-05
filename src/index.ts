@@ -149,7 +149,10 @@ class SteamCli {
 			const friendsScreen = this.screens.get(SCREENS.FRIENDS) as
 				FriendsScreen | undefined
 			if (friendsScreen) {
-				friendsScreen.updateFriends(friends)
+				friendsScreen.updateFriends(
+					friends,
+					this.stateManager.getChatState().unreadCount,
+				)
 				friendsScreen.updateStatus(
 					this.stateManager.getFriendsState().onlineCount,
 					this.stateManager.getFriendsState().totalCount,
@@ -167,17 +170,39 @@ class SteamCli {
 			this.ui.showMessage('Friend removed')
 		})
 
+		this.eventManager.on('friendRequestReceived', friend => {
+			logger.info(`Friend request received from: ${friend.personaName}`)
+			this.ui.showMessage(`Friend request from: ${friend.personaName}`)
+			this.updatePendingRequests()
+		})
+
+		this.eventManager.on('friendRequestSent', friend => {
+			logger.info(`Friend request sent to: ${friend.personaName}`)
+			this.ui.showMessage(`Friend request sent to: ${friend.personaName}`)
+			this.updatePendingRequests()
+		})
+
 		// Chat events
 		this.eventManager.on('messageReceived', message => {
 			logger.debug(`Message received from ${message.steamId}`)
 			this.stateManager.setUnreadCount(
 				message.steamId,
-				this.stateManager.getChatState().unreadCount.get(message.steamId) ||
-					0 + 1,
+				(this.stateManager.getChatState().unreadCount.get(message.steamId) ||
+					0) + 1,
 			)
 
 			if (this.currentScreen === SCREENS.CHAT) {
 				this.getChatScreen().addMessage(message)
+			} else if (this.currentScreen === SCREENS.FRIENDS) {
+				const friendsScreen = this.screens.get(SCREENS.FRIENDS) as
+					FriendsScreen | undefined
+				if (friendsScreen) {
+					const friendsMap = this.stateManager.getFriendsState().friends
+					friendsScreen.updateFriends(
+						friendsMap ? Array.from(friendsMap.values()) : [],
+						this.stateManager.getChatState().unreadCount,
+					)
+				}
 			}
 		})
 
@@ -191,6 +216,18 @@ class SteamCli {
 		this.eventManager.on('typingIndicator', ({steamId, isTyping}) => {
 			logger.debug(`Typing indicator: ${steamId} - ${isTyping}`)
 			this.stateManager.setTyping(steamId, isTyping)
+			if (this.currentScreen === SCREENS.CHAT) {
+				const selectedFriend =
+					this.stateManager.getFriendsState().selectedFriend
+				if (selectedFriend === steamId) {
+					const friend = this.stateManager
+						.getFriendsState()
+						.friends.get(steamId)
+					if (friend) {
+						this.getChatScreen().setTypingIndicator(isTyping)
+					}
+				}
+			}
 		})
 
 		// UI events
@@ -241,8 +278,39 @@ class SteamCli {
 		friendsScreen.on('friendSelected', friendData => {
 			logger.info(`Friend selected: ${friendData}`)
 			this.stateManager.setSelectedFriend(friendData)
+			this.eventManager.getChatManager().markAsRead(friendData)
+			this.stateManager.setUnreadCount(friendData, 0)
 			this.switchToScreen(SCREENS.CHAT)
 		})
+
+		friendsScreen.on('friendRequestaccept', (steamId: string) => {
+			logger.info(`Accepting friend request from: ${steamId}`)
+			this.eventManager.getFriendsManager().acceptFriendRequest(steamId)
+		})
+
+		friendsScreen.on('friendRequestdecline', (steamId: string) => {
+			logger.info(`Declining friend request from: ${steamId}`)
+			this.eventManager.getFriendsManager().declineFriendRequest(steamId)
+			this.updatePendingRequests()
+		})
+
+		friendsScreen.on('friendRequestcancel', (steamId: string) => {
+			logger.info(`Cancelling friend request to: ${steamId}`)
+			this.eventManager.getFriendsManager().cancelFriendRequest(steamId)
+			this.updatePendingRequests()
+		})
+	}
+
+	private updatePendingRequests(): void {
+		const friendsScreen = this.screens.get(SCREENS.FRIENDS) as
+			FriendsScreen | undefined
+		if (friendsScreen) {
+			const friendsManager = this.eventManager.getFriendsManager()
+			friendsScreen.updatePendingRequests(
+				friendsManager.getPendingIncoming(),
+				friendsManager.getPendingOutgoing(),
+			)
+		}
 	}
 
 	private setupChatScreenHandlers(): void {
@@ -298,6 +366,30 @@ class SteamCli {
 					// Focus input after render
 					this.ui.render()
 					this.ui.focusComponent('chat-input')
+					// Load chat history
+					const selectedFriend =
+						this.stateManager.getFriendsState().selectedFriend
+					if (selectedFriend) {
+						const friend = this.stateManager
+							.getFriendsState()
+							.friends.get(selectedFriend)
+						if (friend) {
+							chatScreen.setConversationTitle(friend.personaName)
+						}
+						chatScreen.showLoadingHistory()
+						this.eventManager
+							.getChatManager()
+							.loadHistory(selectedFriend)
+							.then(messages => {
+								chatScreen.hideLoadingHistory()
+								for (const msg of messages) {
+									chatScreen.addMessage(msg)
+								}
+							})
+							.catch(() => {
+								chatScreen.hideLoadingHistory()
+							})
+					}
 					break
 				}
 			}

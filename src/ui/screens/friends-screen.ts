@@ -8,9 +8,17 @@ export class FriendsScreen extends EventEmitter {
 	private screen: blessed.Widgets.Screen
 	private container!: blessed.Widgets.BoxElement
 	private friendsList!: blessed.Widgets.ListElement
+	private searchInput!: blessed.Widgets.TextboxElement
 	private statusBox!: blessed.Widgets.BoxElement
 	private helpBox!: blessed.Widgets.BoxElement
 	private friends: SteamFriend[] = []
+	private filteredFriends: SteamFriend[] = []
+	private filter: string = ''
+	private sortBy: 'name' | 'status' = 'status'
+	private unreadCounts?: Map<string, number>
+	private showingRequests: boolean = false
+	private pendingIncoming: SteamFriend[] = []
+	private pendingOutgoing: SteamFriend[] = []
 
 	constructor(ui: UIManager) {
 		super()
@@ -61,13 +69,33 @@ export class FriendsScreen extends EventEmitter {
 			},
 		})
 
+		// Search input (hidden by default)
+		this.searchInput = blessed.textbox({
+			parent: this.container,
+			top: 3,
+			left: 1,
+			width: '98%',
+			height: 3,
+			input: true,
+			keys: true,
+			mouse: true,
+			hidden: true,
+			style: {
+				fg: theme.fg,
+				bg: theme.bg,
+			},
+			border: {
+				type: 'line',
+			},
+		})
+
 		// Friends list
 		this.friendsList = blessed.list({
 			parent: this.container,
-			top: 4,
+			top: 6,
 			left: 1,
 			width: '98%',
-			height: '70%',
+			height: '68%',
 			keys: true,
 			mouse: true,
 			vi: true,
@@ -115,7 +143,8 @@ export class FriendsScreen extends EventEmitter {
 			left: 1,
 			width: '98%',
 			height: 2,
-			content: '[↑/↓] Navigate | [Enter] Chat | [?] Help | [q] Quit',
+			content:
+				'[/] Search | [o] Sort | [p] Requests | [Enter] Chat | [?] Help | [q] Quit',
 			style: {
 				fg: '#8b929a',
 			},
@@ -132,31 +161,271 @@ export class FriendsScreen extends EventEmitter {
 
 	private setupKeyBindings(): void {
 		this.friendsList.key('enter', () => {
-			const list = this.friendsList as unknown as {
-				selected: number
+			if (this.showingRequests) {
+				this.handleRequestAction('accept')
+			} else {
+				const list = this.friendsList as unknown as {
+					selected: number
+				}
+				const selectedIndex = list.selected
+				const displayList =
+					this.filteredFriends.length > 0 ? this.filteredFriends : this.friends
+				if (selectedIndex >= 0 && selectedIndex < displayList.length) {
+					const friend = displayList[selectedIndex]
+					this.emit('friendSelected', friend.steamId)
+				}
 			}
-			const selectedIndex = list.selected
-			if (selectedIndex >= 0 && selectedIndex < this.friends.length) {
-				const friend = this.friends[selectedIndex]
-				this.emit('friendSelected', friend.steamId)
+		})
+
+		this.friendsList.key('/', () => {
+			if (!this.showingRequests) {
+				this.showSearch()
 			}
+		})
+
+		this.friendsList.key('o', () => {
+			if (!this.showingRequests) {
+				this.toggleSort()
+			}
+		})
+
+		this.friendsList.key('C-u', () => {
+			if (!this.showingRequests) {
+				this.clearFilter()
+			}
+		})
+
+		this.friendsList.key('p', () => {
+			this.toggleRequestsView()
+		})
+
+		this.friendsList.key('d', () => {
+			if (this.showingRequests) {
+				this.handleRequestAction('decline')
+			}
+		})
+
+		this.friendsList.key('c', () => {
+			if (this.showingRequests) {
+				this.handleRequestAction('cancel')
+			}
+		})
+
+		// Search input key bindings
+		this.searchInput.key('enter', () => {
+			const query = this.searchInput.getValue()
+			this.applyFilter(query)
+			this.hideSearch()
+		})
+
+		this.searchInput.key('escape', () => {
+			this.hideSearch()
 		})
 	}
 
-	updateFriends(friends: SteamFriend[]): void {
-		this.friends = friends
-		const items = friends.map(friend => {
-			const statusIcon = this.getStatusIcon(friend.personaState)
-			const statusColor = this.getStatusColor(friend.personaState)
-			return `{${statusColor}-fg}${statusIcon} {/${statusColor}-fg}${friend.personaName}`
-		})
+	private handleRequestAction(action: 'accept' | 'decline' | 'cancel'): void {
+		const list = this.friendsList as unknown as {
+			selected: number
+		}
+		const selectedIndex = list.selected
+		const requests =
+			this.pendingIncoming.length > 0
+				? this.pendingIncoming
+				: this.pendingOutgoing
+		if (selectedIndex >= 0 && selectedIndex < requests.length) {
+			const friend = requests[selectedIndex]
+			this.emit(`friendRequest${action}`, friend.steamId)
+		}
+	}
+
+	private toggleRequestsView(): void {
+		this.showingRequests = !this.showingRequests
+		if (this.showingRequests) {
+			this.renderRequests()
+		} else {
+			this.renderFriends()
+		}
+	}
+
+	private renderRequests(): void {
+		const items: string[] = []
+
+		if (this.pendingIncoming.length > 0) {
+			items.push(
+				`{bold}{yellow-fg}Incoming Requests ({yellow-fg}${this.pendingIncoming.length}{/yellow-fg}){/bold}`,
+			)
+			for (const friend of this.pendingIncoming) {
+				items.push(
+					`  {cyan-fg}📩 {/cyan-fg}${friend.personaName} {grey-fg}[Enter] Accept | [d] Decline{/grey-fg}`,
+				)
+			}
+		}
+
+		if (this.pendingOutgoing.length > 0) {
+			if (items.length > 0) items.push('')
+			items.push(
+				`{bold}{yellow-fg}Outgoing Requests ({yellow-fg}${this.pendingOutgoing.length}{/yellow-fg}){/bold}`,
+			)
+			for (const friend of this.pendingOutgoing) {
+				items.push(
+					`  {cyan-fg}📤 {/cyan-fg}${friend.personaName} {grey-fg}[c] Cancel{/grey-fg}`,
+				)
+			}
+		}
+
+		if (items.length === 0) {
+			items.push('No pending friend requests')
+		}
 
 		this.friendsList.setItems(items)
+		this.statusBox.setContent(
+			`Pending: ${this.pendingIncoming.length} incoming, ${this.pendingOutgoing.length} outgoing`,
+		)
+		this.helpBox.setContent(
+			'[Enter] Accept | [d] Decline | [c] Cancel | [p] Back to friends | [q] Quit',
+		)
 		this.ui.render()
 	}
 
-	updateStatus(onlineCount: number, totalCount: number): void {
-		this.statusBox.setContent(`Online: ${onlineCount} | Total: ${totalCount}`)
+	private showSearch(): void {
+		this.searchInput.show()
+		this.searchInput.setValue('')
+		this.searchInput.focus()
+		this.ui.render()
+	}
+
+	private hideSearch(): void {
+		this.searchInput.hide()
+		this.friendsList.focus()
+		this.ui.render()
+	}
+
+	private applyFilter(query: string): void {
+		this.filter = query
+		this.filteredFriends = this.getFilteredAndSortedFriends()
+		this.renderFriends()
+	}
+
+	private toggleSort(): void {
+		this.sortBy = this.sortBy === 'status' ? 'name' : 'status'
+		this.filteredFriends = this.getFilteredAndSortedFriends()
+		this.renderFriends()
+	}
+
+	private clearFilter(): void {
+		this.filter = ''
+		this.searchInput.setValue('')
+		this.filteredFriends = this.getFilteredAndSortedFriends()
+		this.renderFriends()
+	}
+
+	private getFilteredAndSortedFriends(): SteamFriend[] {
+		let result = [...this.friends]
+
+		// Apply filter
+		if (this.filter) {
+			const lowerQuery = this.filter.toLowerCase()
+			result = result.filter(friend =>
+				friend.personaName.toLowerCase().includes(lowerQuery),
+			)
+		}
+
+		// Apply sort
+		if (this.sortBy === 'status') {
+			const statusOrder: Record<number, number> = {
+				[EPersonaState.Online]: 0,
+				[EPersonaState.LookingToPlay]: 1,
+				[EPersonaState.LookingToTrade]: 2,
+				[EPersonaState.Away]: 3,
+				[EPersonaState.Busy]: 4,
+				[EPersonaState.Snooze]: 5,
+				[EPersonaState.Offline]: 6,
+			}
+			result.sort((a, b) => {
+				const aOrder = statusOrder[a.personaState] ?? 6
+				const bOrder = statusOrder[b.personaState] ?? 6
+				if (aOrder !== bOrder) return aOrder - bOrder
+				return a.personaName.localeCompare(b.personaName)
+			})
+		} else {
+			result.sort((a, b) => a.personaName.localeCompare(b.personaName))
+		}
+
+		return result
+	}
+
+	private renderFriends(): void {
+		const displayList =
+			this.filter || this.sortBy !== 'status'
+				? this.filteredFriends
+				: this.friends
+
+		const items = displayList.map(friend => {
+			const statusIcon = this.getStatusIcon(friend.personaState)
+			const statusColor = this.getStatusColor(friend.personaState)
+			let name = `{${statusColor}-fg}${statusIcon} {/${statusColor}-fg}${friend.personaName}`
+			const unread = this.unreadCounts?.get(friend.steamId) ?? 0
+			if (unread > 0) {
+				name += ` {red-fg}(${unread}){/red-fg}`
+			}
+			return name
+		})
+
+		this.friendsList.setItems(items)
+		this.updateStatusBar()
+		this.helpBox.setContent(
+			'[/] Search | [o] Sort | [p] Requests | [Enter] Chat | [?] Help | [q] Quit',
+		)
+		this.ui.render()
+	}
+
+	private updateStatusBar(): void {
+		const onlineCount = this.friends.filter(
+			f => f.personaState !== EPersonaState.Offline,
+		).length
+		const totalCount = this.friends.length
+		const requestCount = this.pendingIncoming.length
+
+		let status = `Online: ${onlineCount} | Total: ${totalCount}`
+		if (this.filter) {
+			status = `Filter: "${this.filter}" | ${status}`
+		}
+		status += ` | Sort: ${this.sortBy === 'status' ? 'Status' : 'Name'}`
+		if (requestCount > 0) {
+			status += ` | 📩 ${requestCount} pending`
+		}
+
+		this.statusBox.setContent(status)
+	}
+
+	updateFriends(
+		friends: SteamFriend[],
+		unreadCounts?: Map<string, number>,
+	): void {
+		this.friends = friends
+		this.unreadCounts = unreadCounts
+		if (!this.showingRequests) {
+			this.filteredFriends = this.getFilteredAndSortedFriends()
+			this.renderFriends()
+		}
+	}
+
+	updatePendingRequests(
+		incoming: SteamFriend[],
+		outgoing: SteamFriend[],
+	): void {
+		this.pendingIncoming = incoming
+		this.pendingOutgoing = outgoing
+		if (this.showingRequests) {
+			this.renderRequests()
+		} else {
+			this.updateStatusBar()
+			this.ui.render()
+		}
+	}
+
+	updateStatus(_onlineCount: number, _totalCount: number): void {
+		this.updateStatusBar()
 		this.ui.render()
 	}
 

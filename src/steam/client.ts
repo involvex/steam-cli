@@ -115,6 +115,18 @@ interface SteamUserClient {
 	chat: {
 		sendFriendMessage(steamId: string, message: string): void
 	}
+	getChatHistory(
+		steamId: string,
+		callback: (
+			err: Error | null,
+			messages?: Array<{
+				steamid: string
+				timestamp: Date
+				message: string
+				unread: boolean
+			}>,
+		) => void,
+	): void
 	on(event: string, listener: (...args: unknown[]) => void): void
 }
 
@@ -128,7 +140,7 @@ export class SteamClient extends EventEmitter {
 		super()
 		this.client = new SteamUser({
 			protocol: 1, // EConnectionProtocol.TCP - WebSocket connections time out on this network
-		}) as SteamUserClient
+		}) as unknown as SteamUserClient
 		this.setupEventHandlers()
 	}
 
@@ -363,6 +375,22 @@ export class SteamClient extends EventEmitter {
 	// Chat methods
 	sendMessage(steamId: string, message: string): void {
 		this.client.chat.sendFriendMessage(steamId, message)
+	}
+
+	getChatHistory(
+		steamId: string,
+	): Promise<
+		Array<{steamid: string; timestamp: Date; message: string; unread: boolean}>
+	> {
+		return new Promise((resolve, reject) => {
+			this.client.getChatHistory(steamId, (err, messages) => {
+				if (err) {
+					reject(err)
+				} else {
+					resolve(messages || [])
+				}
+			})
+		})
 	}
 
 	// Profile methods

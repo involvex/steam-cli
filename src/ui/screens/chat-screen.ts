@@ -12,6 +12,8 @@ export class ChatScreen extends EventEmitter {
 	private sendButton!: blessed.Widgets.ButtonElement
 	private statusBox!: blessed.Widgets.BoxElement
 	private helpBox!: blessed.Widgets.BoxElement
+	private friendName: string = ''
+	private typingTimeout: ReturnType<typeof setTimeout> | null = null
 
 	constructor(ui: UIManager) {
 		super()
@@ -217,7 +219,30 @@ export class ChatScreen extends EventEmitter {
 	}
 
 	setConversationTitle(title: string): void {
+		this.friendName = title
 		this.updateStatus(`Chatting with: ${title}`)
+	}
+
+	setTypingIndicator(isTyping: boolean): void {
+		if (this.typingTimeout) {
+			clearTimeout(this.typingTimeout)
+			this.typingTimeout = null
+		}
+
+		if (isTyping) {
+			this.statusBox.setContent(
+				`{cyan-fg}${this.friendName} is typing...{/cyan-fg}`,
+			)
+			this.ui.render()
+			this.typingTimeout = setTimeout(() => {
+				this.statusBox.setContent(`Chatting with: ${this.friendName}`)
+				this.ui.render()
+				this.typingTimeout = null
+			}, 5000)
+		} else {
+			this.statusBox.setContent(`Chatting with: ${this.friendName}`)
+			this.ui.render()
+		}
 	}
 
 	private formatTimestamp(date: Date): string {
@@ -230,7 +255,22 @@ export class ChatScreen extends EventEmitter {
 		this.messageInput.focus()
 	}
 
+	showLoadingHistory(): void {
+		this.chatWindow.setContent(
+			'{center}{grey-fg}Loading history...{/grey-fg}{/center}',
+		)
+		this.ui.render()
+	}
+
+	hideLoadingHistory(): void {
+		this.chatWindow.setContent('')
+		this.ui.render()
+	}
+
 	destroy(): void {
+		if (this.typingTimeout) {
+			clearTimeout(this.typingTimeout)
+		}
 		this.ui.removeComponent('chat-container')
 		this.ui.removeComponent('chat-window')
 		this.ui.removeComponent('chat-input')
