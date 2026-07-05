@@ -112,6 +112,10 @@ interface SteamUserClient {
 	setPersona(state: unknown, name?: string): void
 	addFriend(steamId: string): void
 	removeFriend(steamId: string): void
+	blockUser(steamId: string): void
+	unblockUser(steamId: string): void
+	setNickname(steamId: string, nickname: string): void
+	getNicknames(): Record<string, string>
 	chat: {
 		sendFriendMessage(steamId: string, message: string): void
 	}
@@ -370,6 +374,22 @@ export class SteamClient extends EventEmitter {
 
 	removeFriend(steamId: string): void {
 		this.client.removeFriend(steamId)
+	}
+
+	blockUser(steamId: string): void {
+		this.client.blockUser(steamId)
+	}
+
+	unblockUser(steamId: string): void {
+		this.client.unblockUser(steamId)
+	}
+
+	setNickname(steamId: string, nickname: string): void {
+		this.client.setNickname(steamId, nickname)
+	}
+
+	getNicknames(): Record<string, string> {
+		return this.client.getNicknames() || {}
 	}
 
 	// Chat methods

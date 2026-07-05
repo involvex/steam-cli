@@ -6,6 +6,9 @@ export class UIManager {
 	private screen: blessed.Widgets.Screen
 	private components: Map<string, blessed.Widgets.Node> = new Map()
 	private currentTheme: Theme
+	private currentThemeName: string = 'default'
+	private profile?: {destroy(): void}
+	private nicknameInput?: {destroy(): void}
 
 	constructor() {
 		this.currentTheme = getTheme('default')
@@ -85,6 +88,7 @@ export class UIManager {
 
 	setTheme(themeName: string): void {
 		this.currentTheme = getTheme(themeName)
+		this.currentThemeName = themeName
 		this.emit('themeChanged', this.currentTheme)
 	}
 
@@ -235,12 +239,15 @@ export class UIManager {
 	}
 
 	showSettings(): void {
+		const themes = ['default', 'light', 'dark']
+		const currentIndex = themes.indexOf(this.currentThemeName || 'default')
+
 		const settingsBox = blessed.box({
 			parent: this.screen,
 			top: 'center',
 			left: 'center',
-			width: '50%',
-			height: '50%',
+			width: 50,
+			height: 12,
 			border: {
 				type: 'line',
 			},
@@ -252,12 +259,85 @@ export class UIManager {
 				},
 			},
 			tags: true,
-			content:
-				'{bold}{center}Settings{/center}{/bold}\n\n' +
-				'{bold}Theme:{/bold} default\n' +
-				'{bold}Auto-refresh:{/bold} 30s\n\n' +
-				'{center}Press {cyan-fg}s{/cyan-fg} or {cyan-fg}F2{/cyan-fg} to close{/center}',
 		})
+
+		const themeList = blessed.list({
+			parent: settingsBox,
+			top: 3,
+			left: 2,
+			width: '90%',
+			height: 4,
+			items: themes.map((t, i) => {
+				const marker = i === currentIndex ? ' ●' : ' ○'
+				return `${marker} ${t.charAt(0).toUpperCase() + t.slice(1)}`
+			}),
+			style: {
+				selected: {
+					fg: this.currentTheme.selected.fg,
+					bg: this.currentTheme.selected.bg,
+				},
+			},
+			keys: true,
+			mouse: true,
+		})
+
+		themeList.select(currentIndex >= 0 ? currentIndex : 0)
+
+		const updateContent = () => {
+			const title = blessed.text({
+				parent: settingsBox,
+				top: 0,
+				left: 0,
+				width: '100%',
+				height: 1,
+				content: '{bold}{center}Settings{/center}{/bold}',
+				tags: true,
+				style: {fg: this.currentTheme.fg},
+			})
+
+			const themeLabel = blessed.text({
+				parent: settingsBox,
+				top: 2,
+				left: 2,
+				width: '90%',
+				height: 1,
+				content: '{bold}Theme:{/bold} (↑/↓ to change, Enter to apply)',
+				tags: true,
+				style: {fg: this.currentTheme.fg},
+			})
+
+			const helpText = blessed.text({
+				parent: settingsBox,
+				bottom: 0,
+				left: 0,
+				width: '100%',
+				height: 1,
+				content:
+					'{center}Press {cyan-fg}s{/cyan-fg} or {cyan-fg}F2{/cyan-fg} to close{/center}',
+				tags: true,
+				style: {fg: this.currentTheme.fg},
+			})
+
+			return {title, themeLabel, helpText}
+		}
+
+		updateContent()
+
+		themeList.on('select item', (_item: unknown, index: number) => {
+			const selectedTheme = themes[index]
+			if (selectedTheme) {
+				this.setTheme(selectedTheme)
+				// Recreate settings with new theme
+				this.hideSettings()
+				this.showSettings()
+			}
+		})
+
+		themeList.key('escape', () => {
+			this.hideSettings()
+		})
+
+		themeList.focus()
 
 		this.addComponent('settings-overlay', settingsBox)
 		this.render()
@@ -284,6 +364,121 @@ export class UIManager {
 			for (const listener of listeners) {
 				listener(...args)
 			}
+		}
+	}
+
+	showProfile(
+		name: string,
+		steamId: string,
+		status: string,
+		gamePlayed?: string,
+	): void {
+		this.hideProfile()
+		const lines = [
+			`{bold}{cyan-fg}${name}{/cyan-fg}{/bold}`,
+			'',
+			`Steam ID: ${steamId}`,
+			`Status: ${status}`,
+		]
+		if (gamePlayed) {
+			lines.push(`Playing: {yellow-fg}${gamePlayed}{/yellow-fg}`)
+		}
+		lines.push('')
+		lines.push('{grey-fg}Press any key to close{/grey-fg}')
+
+		const overlay = blessed.box({
+			parent: this.screen,
+			top: 'center',
+			left: 'center',
+			width: 44,
+			height: lines.length + 4,
+			content: lines.join('\n'),
+			tags: true,
+			border: {type: 'line'},
+			style: {
+				fg: '#ffffff',
+				bg: '#1a1e24',
+				border: {fg: '#4a9eff'},
+			},
+		})
+
+		overlay.key(
+			['escape', 'enter', 'space', 'q', 'up', 'down', 'left', 'right', 'tab'],
+			() => {
+				this.hideProfile()
+			},
+		)
+		;(this.screen as unknown as {render(): void}).render()
+		this.profile = overlay
+	}
+
+	hideProfile(): void {
+		if (this.profile) {
+			this.profile.destroy()
+			this.profile = undefined
+		}
+	}
+
+	showNicknameInput(
+		currentNickname: string,
+		callback: (nickname: string) => void,
+	): void {
+		const lines = [
+			'{bold}{cyan-fg}Set Nickname{/cyan-fg}{/bold}',
+			'',
+			`Current: ${currentNickname || '(none)'}`,
+			'Enter new nickname (empty to clear):',
+		]
+
+		const overlay = blessed.box({
+			parent: this.screen,
+			top: 'center',
+			left: 'center',
+			width: 50,
+			height: lines.length + 6,
+			content: lines.join('\n'),
+			tags: true,
+			border: {type: 'line'},
+			style: {
+				fg: '#ffffff',
+				bg: '#1a1e24',
+				border: {fg: '#4a9eff'},
+			},
+		})
+
+		const input = blessed.textbox({
+			parent: overlay,
+			bottom: 1,
+			left: 1,
+			width: '90%',
+			height: 1,
+			inputOnFocus: true,
+			style: {
+				fg: '#ffffff',
+				bg: '#2a2e34',
+				focus: {border: {fg: '#4a9eff'}},
+			},
+		})
+
+		input.setValue(currentNickname)
+
+		input.on('submit', (value: string) => {
+			callback(value.trim())
+			this.hideNicknameInput()
+		})
+
+		input.key('escape', () => {
+			this.hideNicknameInput()
+		})
+		;(this.screen as unknown as {render(): void}).render()
+		input.focus()
+		this.nicknameInput = overlay
+	}
+
+	hideNicknameInput(): void {
+		if (this.nicknameInput) {
+			this.nicknameInput.destroy()
+			this.nicknameInput = undefined
 		}
 	}
 

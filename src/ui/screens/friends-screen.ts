@@ -19,6 +19,7 @@ export class FriendsScreen extends EventEmitter {
 	private showingRequests: boolean = false
 	private pendingIncoming: SteamFriend[] = []
 	private pendingOutgoing: SteamFriend[] = []
+	private nicknames: Map<string, string> = new Map()
 
 	constructor(ui: UIManager) {
 		super()
@@ -144,7 +145,7 @@ export class FriendsScreen extends EventEmitter {
 			width: '98%',
 			height: 2,
 			content:
-				'[/] Search | [o] Sort | [p] Requests | [Enter] Chat | [?] Help | [q] Quit',
+				'[/] Search | [o] Sort | [p] Requests | [Enter] Chat | [v] Profile | [n] Nickname | [b] Block | [?] Help | [q] Quit',
 			style: {
 				fg: '#8b929a',
 			},
@@ -211,6 +212,24 @@ export class FriendsScreen extends EventEmitter {
 			}
 		})
 
+		this.friendsList.key('b', () => {
+			if (!this.showingRequests) {
+				this.blockSelectedFriend()
+			}
+		})
+
+		this.friendsList.key('v', () => {
+			if (!this.showingRequests) {
+				this.viewSelectedProfile()
+			}
+		})
+
+		this.friendsList.key('n', () => {
+			if (!this.showingRequests) {
+				this.setNicknameForSelected()
+			}
+		})
+
 		// Search input key bindings
 		this.searchInput.key('enter', () => {
 			const query = this.searchInput.getValue()
@@ -235,6 +254,39 @@ export class FriendsScreen extends EventEmitter {
 		if (selectedIndex >= 0 && selectedIndex < requests.length) {
 			const friend = requests[selectedIndex]
 			this.emit(`friendRequest${action}`, friend.steamId)
+		}
+	}
+
+	private blockSelectedFriend(): void {
+		const list = this.friendsList as unknown as {selected: number}
+		const selectedIndex = list.selected
+		const displayList =
+			this.filteredFriends.length > 0 ? this.filteredFriends : this.friends
+		if (selectedIndex >= 0 && selectedIndex < displayList.length) {
+			const friend = displayList[selectedIndex]
+			this.emit('blockUser', friend.steamId)
+		}
+	}
+
+	private viewSelectedProfile(): void {
+		const list = this.friendsList as unknown as {selected: number}
+		const selectedIndex = list.selected
+		const displayList =
+			this.filteredFriends.length > 0 ? this.filteredFriends : this.friends
+		if (selectedIndex >= 0 && selectedIndex < displayList.length) {
+			const friend = displayList[selectedIndex]
+			this.emit('viewProfile', friend)
+		}
+	}
+
+	private setNicknameForSelected(): void {
+		const list = this.friendsList as unknown as {selected: number}
+		const selectedIndex = list.selected
+		const displayList =
+			this.filteredFriends.length > 0 ? this.filteredFriends : this.friends
+		if (selectedIndex >= 0 && selectedIndex < displayList.length) {
+			const friend = displayList[selectedIndex]
+			this.emit('setNickname', friend.steamId)
 		}
 	}
 
@@ -363,7 +415,12 @@ export class FriendsScreen extends EventEmitter {
 		const items = displayList.map(friend => {
 			const statusIcon = this.getStatusIcon(friend.personaState)
 			const statusColor = this.getStatusColor(friend.personaState)
-			let name = `{${statusColor}-fg}${statusIcon} {/${statusColor}-fg}${friend.personaName}`
+			const displayName =
+				this.nicknames.get(friend.steamId) || friend.personaName
+			let name = `{${statusColor}-fg}${statusIcon} {/${statusColor}-fg}${displayName}`
+			if (friend.gamePlayed) {
+				name += ` {yellow-fg}(${friend.gamePlayed}){/yellow-fg}`
+			}
 			const unread = this.unreadCounts?.get(friend.steamId) ?? 0
 			if (unread > 0) {
 				name += ` {red-fg}(${unread}){/red-fg}`
@@ -374,7 +431,7 @@ export class FriendsScreen extends EventEmitter {
 		this.friendsList.setItems(items)
 		this.updateStatusBar()
 		this.helpBox.setContent(
-			'[/] Search | [o] Sort | [p] Requests | [Enter] Chat | [?] Help | [q] Quit',
+			'[/] Search | [o] Sort | [p] Requests | [Enter] Chat | [v] Profile | [n] Nickname | [b] Block | [?] Help | [q] Quit',
 		)
 		this.ui.render()
 	}
@@ -401,9 +458,13 @@ export class FriendsScreen extends EventEmitter {
 	updateFriends(
 		friends: SteamFriend[],
 		unreadCounts?: Map<string, number>,
+		nicknames?: Map<string, string>,
 	): void {
 		this.friends = friends
 		this.unreadCounts = unreadCounts
+		if (nicknames) {
+			this.nicknames = nicknames
+		}
 		if (!this.showingRequests) {
 			this.filteredFriends = this.getFilteredAndSortedFriends()
 			this.renderFriends()
@@ -424,7 +485,7 @@ export class FriendsScreen extends EventEmitter {
 		}
 	}
 
-	updateStatus(_onlineCount: number, _totalCount: number): void {
+	updateStatus(): void {
 		this.updateStatusBar()
 		this.ui.render()
 	}
@@ -461,6 +522,26 @@ export class FriendsScreen extends EventEmitter {
 			case EPersonaState.Offline:
 			default:
 				return theme.offline
+		}
+	}
+
+	getStatusName(state: EPersonaState): string {
+		switch (state) {
+			case EPersonaState.Online:
+				return 'Online'
+			case EPersonaState.Busy:
+				return 'Busy'
+			case EPersonaState.Away:
+				return 'Away'
+			case EPersonaState.Snooze:
+				return 'Snooze'
+			case EPersonaState.LookingToTrade:
+				return 'Looking to Trade'
+			case EPersonaState.LookingToPlay:
+				return 'Looking to Play'
+			case EPersonaState.Offline:
+			default:
+				return 'Offline'
 		}
 	}
 

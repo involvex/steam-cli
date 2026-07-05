@@ -1,10 +1,10 @@
 import {existsSync, readFileSync, writeFileSync, unlinkSync} from 'fs'
+import {SteamFriend, EPersonaState} from './types/steam.types'
 import {SCREENS, ERROR_MESSAGES} from './config/constants'
 import {FriendsScreen} from './ui/screens/friends-screen'
 import {LoginScreen} from './ui/screens/login-screen'
 import {ChatScreen} from './ui/screens/chat-screen'
 import {SteamEventManager} from './steam/events'
-import {SteamFriend} from './types/steam.types'
 import {AppStateManager} from './state/store'
 import {SteamClient} from './steam/client'
 import {logger} from './utils/logger'
@@ -149,14 +149,13 @@ class SteamCli {
 			const friendsScreen = this.screens.get(SCREENS.FRIENDS) as
 				FriendsScreen | undefined
 			if (friendsScreen) {
+				const nicknames = this.getNicknamesMap()
 				friendsScreen.updateFriends(
 					friends,
 					this.stateManager.getChatState().unreadCount,
+					nicknames,
 				)
-				friendsScreen.updateStatus(
-					this.stateManager.getFriendsState().onlineCount,
-					this.stateManager.getFriendsState().totalCount,
-				)
+				friendsScreen.updateStatus()
 			}
 		})
 
@@ -198,9 +197,11 @@ class SteamCli {
 					FriendsScreen | undefined
 				if (friendsScreen) {
 					const friendsMap = this.stateManager.getFriendsState().friends
+					const nicknames = this.getNicknamesMap()
 					friendsScreen.updateFriends(
 						friendsMap ? Array.from(friendsMap.values()) : [],
 						this.stateManager.getChatState().unreadCount,
+						nicknames,
 					)
 				}
 			}
@@ -299,6 +300,68 @@ class SteamCli {
 			this.eventManager.getFriendsManager().cancelFriendRequest(steamId)
 			this.updatePendingRequests()
 		})
+
+		friendsScreen.on('blockUser', (steamId: string) => {
+			logger.info(`Blocking user: ${steamId}`)
+			this.eventManager.getFriendsManager().blockUser(steamId)
+		})
+
+		friendsScreen.on('viewProfile', (friend: SteamFriend) => {
+			const friendsScreen = this.getFriendsScreen()
+			const statusName = friendsScreen.getStatusName(
+				friend.personaState as EPersonaState,
+			)
+			this.ui.showProfile(
+				friend.personaName,
+				friend.steamId,
+				statusName,
+				friend.gamePlayed,
+			)
+		})
+
+		friendsScreen.on('setNickname', (steamId: string) => {
+			const currentNickname =
+				this.eventManager.getFriendsManager().getNickname(steamId) || ''
+			this.ui.showNicknameInput(currentNickname, (nickname: string) => {
+				this.eventManager.getFriendsManager().setNickname(steamId, nickname)
+				this.updateFriendsList()
+			})
+		})
+	}
+
+	private getNicknamesMap(): Map<string, string> {
+		const nicknames = new Map<string, string>()
+		const friendsMap = this.stateManager.getFriendsState().friends
+		const friendsManager = this.eventManager.getFriendsManager()
+		for (const [steamId] of friendsMap || []) {
+			const nickname = friendsManager.getNickname(steamId)
+			if (nickname) {
+				nicknames.set(steamId, nickname)
+			}
+		}
+		return nicknames
+	}
+
+	private updateFriendsList(): void {
+		const friendsScreen = this.screens.get(SCREENS.FRIENDS) as
+			FriendsScreen | undefined
+		if (friendsScreen) {
+			const friendsMap = this.stateManager.getFriendsState().friends
+			const friendsManager = this.eventManager.getFriendsManager()
+			const nicknames = new Map<string, string>()
+			for (const [steamId] of friendsMap || []) {
+				const nickname = friendsManager.getNickname(steamId)
+				if (nickname) {
+					nicknames.set(steamId, nickname)
+				}
+			}
+			friendsScreen.updateFriends(
+				friendsMap ? Array.from(friendsMap.values()) : [],
+				this.stateManager.getChatState().unreadCount,
+				nicknames,
+			)
+			friendsScreen.updateStatus()
+		}
 	}
 
 	private updatePendingRequests(): void {

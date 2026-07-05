@@ -34,8 +34,8 @@ cp .env.example .env
 
 Available options in `.env`:
 
-| Variable    | Default | Description                              |
-|-------------|---------|------------------------------------------|
+| Variable    | Default | Description                                 |
+| ----------- | ------- | ------------------------------------------- |
 | `LOG_LEVEL` | `info`  | Log level: `error`, `warn`, `info`, `debug` |
 
 No Steam credentials are needed in `.env`. Login is done via QR code scan only.
@@ -62,15 +62,15 @@ The refresh token is saved to `.steam-token`. On restart, the app auto-logs in u
 
 ### Keybindings
 
-| Key              | Action                          |
-|------------------|---------------------------------|
-| `?` or `F1`      | Toggle help overlay             |
-| `s` or `F2`      | Toggle settings                 |
-| `q` or `Ctrl+C`  | Quit                            |
-| `Tab`            | Focus next element              |
-| `Shift+Tab`      | Focus previous element          |
-| `Enter`          | Select friend / send message    |
-| `Escape`         | Back to friends / close overlay |
+| Key             | Action                          |
+| --------------- | ------------------------------- |
+| `?` or `F1`     | Toggle help overlay             |
+| `s` or `F2`     | Toggle settings                 |
+| `q` or `Ctrl+C` | Quit                            |
+| `Tab`           | Focus next element              |
+| `Shift+Tab`     | Focus previous element          |
+| `Enter`         | Select friend / send message    |
+| `Escape`        | Back to friends / close overlay |
 | `↑/↓` or `k/j`  | Navigate lists                  |
 
 ## Project Structure

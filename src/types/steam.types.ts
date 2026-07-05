@@ -13,6 +13,7 @@ export interface SteamFriend {
 	personaState: number
 	avatarUrl?: string
 	relationship: number
+	gamePlayed?: string
 	lastLogOff?: Date
 	lastLogOn?: Date
 }

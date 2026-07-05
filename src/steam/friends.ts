@@ -11,12 +11,14 @@ export class FriendsManager extends EventEmitter {
 	private friends: Map<string, SteamFriend> = new Map()
 	private pendingIncoming: Map<string, SteamFriend> = new Map()
 	private pendingOutgoing: Map<string, SteamFriend> = new Map()
+	private nicknames: Map<string, string> = new Map()
 	private updateInterval?: NodeJS.Timeout
 
 	constructor(steamClient: SteamClient) {
 		super()
 		this.steamClient = steamClient
 		this.setupEventHandlers()
+		this.loadNicknames()
 	}
 
 	private setupEventHandlers(): void {
@@ -69,6 +71,11 @@ export class FriendsManager extends EventEmitter {
 			this.pendingIncoming.delete(steamId)
 			this.pendingOutgoing.delete(steamId)
 			this.emit('friendRemoved', steamId)
+		} else if (relationship === EFriendRelationship.Blocked) {
+			this.friends.delete(steamId)
+			this.pendingIncoming.delete(steamId)
+			this.pendingOutgoing.delete(steamId)
+			this.emit('friendBlocked', steamId)
 		} else if (relationship === EFriendRelationship.RequestRecipient) {
 			const request = makeFriend()
 			this.pendingIncoming.set(steamId, request)
@@ -88,6 +95,7 @@ export class FriendsManager extends EventEmitter {
 			player_name?: string
 			persona_state?: number
 			avatar_url_full?: string
+			game_name?: string
 		},
 	): void {
 		if (this.friends.has(steamId)) {
@@ -95,6 +103,12 @@ export class FriendsManager extends EventEmitter {
 			friend.personaName = data.player_name || friend.personaName
 			friend.personaState = data.persona_state || friend.personaState
 			friend.avatarUrl = data.avatar_url_full || friend.avatarUrl
+			if (data.game_name) {
+				friend.gamePlayed = data.game_name
+			} else if (data.persona_state !== undefined) {
+				// If persona state changed and no game, clear game played
+				friend.gamePlayed = undefined
+			}
 			this.friends.set(steamId, friend)
 			this.emit('friendUpdated', friend)
 		}
@@ -187,12 +201,48 @@ export class FriendsManager extends EventEmitter {
 		this.pendingOutgoing.delete(steamId)
 	}
 
+	blockUser(steamId: string): void {
+		this.steamClient.blockUser(steamId)
+		this.friends.delete(steamId)
+		this.emit('friendsUpdated', this.getFriendsArray())
+	}
+
+	unblockUser(steamId: string): void {
+		this.steamClient.unblockUser(steamId)
+	}
+
+	isBlocked(steamId: string): boolean {
+		const friend = this.friends.get(steamId)
+		return friend?.relationship === EFriendRelationship.Blocked
+	}
+
 	getPendingIncoming(): SteamFriend[] {
 		return Array.from(this.pendingIncoming.values())
 	}
 
 	getPendingOutgoing(): SteamFriend[] {
 		return Array.from(this.pendingOutgoing.values())
+	}
+
+	setNickname(steamId: string, nickname: string): void {
+		this.steamClient.setNickname(steamId, nickname)
+		if (nickname) {
+			this.nicknames.set(steamId, nickname)
+		} else {
+			this.nicknames.delete(steamId)
+		}
+		this.emit('friendsUpdated', this.getFriendsArray())
+	}
+
+	getNickname(steamId: string): string | undefined {
+		return this.nicknames.get(steamId)
+	}
+
+	private loadNicknames(): void {
+		const nicknames = this.steamClient.getNicknames()
+		for (const [steamId, nickname] of Object.entries(nicknames)) {
+			this.nicknames.set(steamId, nickname)
+		}
 	}
 
 	startAutoRefresh(intervalMs: number = 30000): void {
