@@ -14,10 +14,12 @@
 ## Key Notes
 
 - **Requires Bun** (not npm/yarn)
-- Copy `.env.example` to `.env` for config
+- Copy `.env.example` to `.env` for config (only `LOG_LEVEL` needed)
 - TypeScript strict mode enabled
-- Built with Blessed TUI + steam-user
+- Built with Blessed TUI + steam-user + steam-session
 - `src/index.ts` is entrypoint
+- QR code login only (no username/password auth)
+- Session token saved to `.steam-token` file
 
 ## Verification Order
 
@@ -37,5 +39,12 @@
 
 - Terminal Steam client (Blessed TUI)
 - QR code or credential auth
+- Real-time friends/chat
+- Modular: steam/ui/state/config/types/utils
+
+## Architecture
+
+- Terminal Steam client (Blessed TUI)
+- QR code auth via steam-session + steam-user TCP
 - Real-time friends/chat
 - Modular: steam/ui/state/config/types/utils
