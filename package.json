@@ -1,5 +1,5 @@
 {
-	"name": "steam-cli",
+	"name": "@involvex/steam-cli",
 	"version": "1.0.0",
 	"private": true,
 	"description": "A terminal-based Steam client with TUI interface",
@@ -12,7 +12,7 @@
 		"friends"
 	],
 	"license": "MIT",
-	"author": "",
+	"author": "involvex",
 	"type": "module",
 	"main": "dist/index.js",
 	"module": "src/index.ts",
