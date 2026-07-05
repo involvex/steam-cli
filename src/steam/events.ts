@@ -110,6 +110,10 @@ export class SteamEventManager extends EventEmitter {
 			this.emit('disconnected', eresult)
 		})
 
+		this.steamClient.on('loggedOff', (eresult: number) => {
+			this.emit('loggedOff', eresult)
+		})
+
 		this.steamClient.on('error', (error: Error) => {
 			this.emit('error', error)
 		})

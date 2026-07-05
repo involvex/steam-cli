@@ -9,6 +9,7 @@ export class UIManager {
 	private currentThemeName: string = 'default'
 	private profile?: {destroy(): void}
 	private nicknameInput?: {destroy(): void}
+	private connectionStatus?: blessed.Widgets.TextElement
 
 	constructor() {
 		this.currentTheme = getTheme('default')
@@ -21,6 +22,7 @@ export class UIManager {
 
 		this.setupKeyBindings()
 		this.setupEventHandlers()
+		this.createConnectionStatusBar()
 	}
 
 	private setupKeyBindings(): void {
@@ -84,6 +86,61 @@ export class UIManager {
 			component.detach()
 			this.components.delete(name)
 		}
+	}
+
+	private createConnectionStatusBar(): void {
+		this.connectionStatus = blessed.text({
+			parent: this.screen,
+			bottom: 0,
+			left: 0,
+			width: '100%',
+			height: 1,
+			content: '',
+			tags: true,
+			style: {
+				fg: '#8b929a',
+				bg: '#1a1e24',
+			},
+		})
+	}
+
+	setConnectionStatus(
+		state: 'connecting' | 'connected' | 'disconnected' | 'reconnecting',
+		detail?: string,
+	): void {
+		if (!this.connectionStatus) return
+
+		let icon: string
+		let color: string
+		let text: string
+
+		switch (state) {
+			case 'connecting':
+				icon = '⟳'
+				color = '#ffcc00'
+				text = 'Connecting to Steam...'
+				break
+			case 'connected':
+				icon = '●'
+				color = '#66c0f4'
+				text = 'Connected to Steam'
+				break
+			case 'disconnected':
+				icon = '○'
+				color = '#ff4b4b'
+				text = `Disconnected${detail ? `: ${detail}` : ''}`
+				break
+			case 'reconnecting':
+				icon = '⟳'
+				color = '#ffcc00'
+				text = 'Reconnecting...'
+				break
+		}
+
+		this.connectionStatus.setContent(
+			` {${color}-fg}${icon} {/${color}-fg}${text}`,
+		)
+		this.render()
 	}
 
 	setTheme(themeName: string): void {

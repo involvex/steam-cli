@@ -81,13 +81,20 @@ class SteamCli {
 		// Steam connection events
 		this.eventManager.on('connected', () => {
 			logger.info('Connected to Steam')
+			this.ui.setConnectionStatus('connected')
 			this.ui.showMessage('Connected to Steam')
 		})
 
 		this.eventManager.on('disconnected', eresult => {
 			logger.warn(`Disconnected from Steam: ${eresult}`)
+			this.ui.setConnectionStatus('disconnected', String(eresult))
 			this.ui.showError(`Disconnected: ${eresult}`)
 			this.handleLogout()
+		})
+
+		this.eventManager.on('loggedOff', eresult => {
+			logger.warn(`Logged off from Steam: ${eresult}`)
+			this.ui.setConnectionStatus('disconnected', `Logged off: ${eresult}`)
 		})
 
 		this.eventManager.on('error', error => {
@@ -522,6 +529,7 @@ class SteamCli {
 	public async start(): Promise<void> {
 		try {
 			logger.info('Starting Steam-Cli...')
+			this.ui.setConnectionStatus('connecting')
 
 			// Check for existing refresh token from file
 			const refreshToken = this.loadRefreshToken()
